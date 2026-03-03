@@ -1,0 +1,92 @@
+// Pin Definitions
+const int buttonWavePin = 25;   // Button to cycle waveforms
+const int potPin = 34;          // Potentiometer analog pin
+
+// State Variables
+int currentMode = 1;            // 1 = Wave Selection, 2 = Frequency Control
+int currentWaveform = 1;        // 0: Off, 1: Triangle, 2: Sine, 3: Square
+float currentFrequency = 2.0;   // Starts at 2 Hz
+
+// Debouncing for the button
+unsigned long lastWaveDebounce = 0;
+const unsigned long debounceDelay = 250;
+
+// Wave Generation Variables
+unsigned long lastMicros = 0;
+float phase = 0.0;
+const float amplitude = 100.0;
+
+void setup() {
+  Serial.begin(115200);
+  
+  // Use built-in pull-up resistor for the single button
+  pinMode(buttonWavePin, INPUT_PULLUP);
+  
+  lastMicros = micros();
+}
+
+void loop() {
+  // 1. Handle Serial Commands for Mode Selection
+  // Send '1' to use the button, send '2' to use the potentiometer
+  if (Serial.available() > 0) {
+    char incomingChar = Serial.read();
+    if (incomingChar == '1') {
+      currentMode = 1;
+    } else if (incomingChar == '2') {
+      currentMode = 2;
+    }
+  }
+
+  // 2. Read physical inputs
+  bool waveButtonPressed = (digitalRead(buttonWavePin) == LOW);
+  int potValue = analogRead(potPin); 
+
+  // 3. Handle functionality based on the active Mode
+  if (currentMode == 1) {
+    // FUNCTIONALITY 1: Button changes the waveform (Potentiometer is ignored)
+    if (waveButtonPressed && (millis() - lastWaveDebounce > debounceDelay)) {
+      currentWaveform++;
+      if (currentWaveform > 3) currentWaveform = 0; // Loop back to OFF
+      lastWaveDebounce = millis();
+    }
+  } else if (currentMode == 2) {
+    // FUNCTIONALITY 2: Potentiometer adjusts the frequency (Button is ignored)
+    // Maps the 0-4095 pot reading to a frequency range of 0.5 Hz to 10.0 Hz
+    currentFrequency = 0.5 + (potValue / 4095.0) * 9.5;
+  }
+
+  // 4. Math to keep the wave continuous and smooth
+  unsigned long currentMicros = micros();
+  float dt = (currentMicros - lastMicros) / 1000000.0; 
+  lastMicros = currentMicros;
+
+  phase += 2.0 * PI * currentFrequency * dt;
+  if (phase >= 2.0 * PI) {
+    phase -= 2.0 * PI; 
+  }
+
+  // 5. Generate the selected waveform
+  float outputValue = 0.0;
+  
+  switch (currentWaveform) {
+    case 0: // OFF
+      outputValue = 0.0;
+      break;
+    case 1: // TRIANGLE
+      outputValue = amplitude * (asin(sin(phase)) * (2.0 / PI));
+      break;
+    case 2: // SINE
+      outputValue = amplitude * sin(phase);
+      break;
+    case 3: // SQUARE
+      outputValue = (sin(phase) >= 0) ? amplitude : -amplitude;
+      break;
+  }
+
+  // 6. Print to Serial Plotter
+  Serial.print("Max:110,Min:-110,Wave:");
+  Serial.println(outputValue);
+
+  // Small delay so the Serial Plotter isn't overwhelmed
+  delay(10);
+}
